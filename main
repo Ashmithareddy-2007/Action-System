@@ -1,0 +1,205 @@
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdbool.h>
+#define MAX_USERS 100
+#define MAX_ITEMS 100
+#define MAX_BIDS 100
+typedef struct {
+int id;
+char username[50];
+float balance;
+} User;
+typedef struct {
+int id;
+char name[50];
+float start_price;
+int highest_bid_index;
+} Item;
+typedef struct {
+int user_id;
+float amount;
+} Bid;
+typedef struct {
+Bid bids[MAX_BIDS];
+int size;
+} BidHeap;
+typedef struct BidNode {
+Bid bid;
+struct BidNode *next;
+} BidNode;
+typedef struct {
+int key;
+void *data;
+} HashEntry;
+typedef struct {
+HashEntry *entries;
+int size;
+} HashTable;
+// Global variables
+User users[MAX_USERS];
+Item items[MAX_ITEMS];
+BidHeap bid_heap;
+BidNode *bid_history[MAX_ITEMS];
+HashTable user_table;
+HashTable item_table;
+// Function declarations
+void initialize();
+int hash_function(int key, int size);
+void insert_into_hash_table(HashTable *table, int key, void *data);
+void *search_in_hash_table(HashTable *table, int key);
+User *find_user_by_id(int user_id);
+Item *find_item_by_id(int item_id);
+void add_user(int user_id, const char *username, float balance);
+void add_item(int item_id, const char *name, float start_price);
+void place_bid(int user_id, int item_id, float amount);
+void display_item_details(Item *item);
+void display_bid_history(int item_id);
+// Function definitions
+void initialize() {
+bid_heap.size = 0;
+for (int i = 0; i < MAX_ITEMS; i++) {
+bid_history[i] = NULL;
+}
+user_table.size = MAX_USERS;
+user_table.entries = (HashEntry *)malloc(MAX_USERS * sizeof(HashEntry));
+for (int i = 0; i < MAX_USERS; i++) {
+user_table.entries[i].key = -1;
+user_table.entries[i].data = NULL;
+}
+item_table.size = MAX_ITEMS;
+item_table.entries = (HashEntry *)malloc(MAX_ITEMS * sizeof(HashEntry));
+for (int i = 0; i < MAX_ITEMS; i++) {
+item_table.entries[i].key = -1;
+item_table.entries[i].data = NULL;
+}
+}
+int hash_function(int key, int size) {
+return key % size;
+}
+void insert_into_hash_table(HashTable *table, int key, void *data) {
+int index = hash_function(key, table->size);
+while (table->entries[index].data != NULL) {
+index = (index + 1) % table->size;
+}
+table->entries[index].key = key;
+table->entries[index].data = data;
+}
+void *search_in_hash_table(HashTable *table, int key) {
+int index = hash_function(key, table->size);
+while (table->entries[index].data != NULL) {
+if (table->entries[index].key == key) {
+return table->entries[index].data;
+}
+index = (index + 1) % table->size;
+}
+return NULL;
+}
+User *find_user_by_id(int user_id) {
+return (User *)search_in_hash_table(&user_table, user_id);
+}
+Item *find_item_by_id(int item_id) {
+return (Item *)search_in_hash_table(&item_table, item_id);
+}
+void add_user(int user_id, const char *username, float balance) {
+if (find_user_by_id(user_id) != NULL) {
+printf("User with ID %d already exists.\n", user_id);
+return;
+}
+User *user = &users[user_id];
+user->id = user_id;
+strcpy(user->username, username);
+user->balance = balance;
+insert_into_hash_table(&user_table, user_id, user);
+}
+void add_item(int item_id, const char *name, float start_price) {
+if (find_item_by_id(item_id) != NULL) {
+printf("Item with ID %d already exists.\n", item_id);
+return;
+}
+Item *item = &items[item_id];
+item->id = item_id;
+strcpy(item->name, name);
+item->start_price = start_price;
+item->highest_bid_index = -1; // No bids yet
+insert_into_hash_table(&item_table, item_id, item);
+}
+void place_bid(int user_id, int item_id, float amount) {
+Item *item = find_item_by_id(item_id);
+if (item == NULL) {
+printf("Item with ID %d does not exist.\n", item_id);
+return;
+}
+if (amount <= item->start_price) {
+printf("Bid amount must be higher than the start price %.2f.\n", item->start_price);
+return;
+}
+User *user = find_user_by_id(user_id);
+if (user == NULL) {
+printf("User with ID %d does not exist.\n", user_id);
+return;
+}
+if (user->balance < amount) {
+printf("Insufficient balance to place bid.\n");
+return;
+}
+user->balance -= amount;
+// Add to bid history
+BidNode *new_bid = (BidNode *)malloc(sizeof(BidNode));
+new_bid->bid.user_id = user_id;
+new_bid->bid.amount = amount;
+new_bid->next = bid_history[item_id];
+bid_history[item_id] = new_bid;
+// Add to bid heap (simple insert, not maintaining full heap properties)
+Bid new_bid_entry = { user_id, amount };
+bid_heap.bids[bid_heap.size] = new_bid_entry;
+int i = bid_heap.size;
+while (i > 0 && bid_heap.bids[i].amount > bid_heap.bids[(i - 1) / 2].amount) {
+Bid temp = bid_heap.bids[i];
+bid_heap.bids[i] = bid_heap.bids[(i - 1) / 2];
+bid_heap.bids[(i - 1) / 2] = temp;
+i = (i - 1) / 2;
+}
+bid_heap.size++;
+item->highest_bid_index = 0;
+printf("Bid placed successfully.\n");
+}
+void display_item_details(Item *item) {
+if (item == NULL) {
+printf("Item not found.\n");
+return;
+}
+printf("Item ID: %d\n", item->id);
+printf("Item Name: %s\n", item->name);
+printf("Start Price: %.2f\n", item->start_price);
+if (item->highest_bid_index != -1) {
+printf("Highest Bid: %.2f\n", bid_heap.bids[item->highest_bid_index].amount);
+printf("Bidder ID: %d\n", bid_heap.bids[item->highest_bid_index].user_id);
+} else {
+printf("No bids placed yet.\n");
+}
+}
+void display_bid_history(int item_id) {
+BidNode *current = bid_history[item_id];
+printf("Bid History for Item ID %d:\n", item_id);
+while (current != NULL) {
+printf("User ID: %d, Bid Amount: %.2f\n", current->bid.user_id, current->bid.amount);
+current = current->next;
+}
+}
+int main() {
+initialize();
+add_user(1, "Alice", 1000.0);
+add_user(2, "Bob", 1500.0);
+add_item(101, "Painting", 200.0);
+add_item(102, "Antique Watch", 500.0);
+place_bid(1, 101, 300.0);
+place_bid(2, 101, 350.0);
+place_bid(1, 102, 600.0);
+display_item_details(find_item_by_id(101));
+display_item_details(find_item_by_id(102));
+display_bid_history(101);
+display_bid_history(102);
+free(user_table.entries);
+free(item_table.entries);
+return 0;
